@@ -335,7 +335,7 @@ Example of font file declaration:
             for chrs in ('abcdefghijklmnopqrstuvwxyz',
                          'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
                          '0123456789',
-                         '.,:;?~!@#$%^&=+-*/\_<>(){}[]\'\" '):
+                         '.,:;?~!@#$%^&=+-*/\\_<>(){}[]\'\" '):
                 for char in chrs:
                     char_size[char] = float(_surf.measureText(char)/fontsize)
             return char_size
