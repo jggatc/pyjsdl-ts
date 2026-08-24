@@ -4,6 +4,7 @@ Pyjsdl module is modelled on Pygame/SDL commands that wraps JavaScript functiona
 
 Pyjsdl is released under the MIT License, see LICENSE.txt for further information.
 
+Pyjsdl git: https://github.com/jggatc/pyjsdl-ts
 Pyjsdl page: https://gatc.ca/projects/pyjsdl-ts/
 Pyjsdl docs: https://gatc.ca/projects/pyjsdl-ts/doc/
 
