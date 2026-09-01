@@ -11,6 +11,7 @@ from pyjsdl.rect import Rect
 from pyjsdl.time import Time
 from pyjsdl import env
 from pyjsdl import constants as Const
+from pyjsdl import key
 from pyjsdl.pyjsobj import RootPanel, VerticalPanel, TextBox, TextArea
 from pyjsdl.pyjsobj import requestAnimationFrameInit, Event
 from pyjsdl import pyjsobj
@@ -113,6 +114,7 @@ class Canvas(Surface):
         for keycode in self.modKeyCode:
             if self.event.keyPress[keycode]:
                 self.event.keyPress[keycode] = False
+        key._key_clear()
         self.event._updateQueue(self.evt['mousefocus'](event))
         self.event._updateQueue(self.evt[event.js_type](event))
 
@@ -148,6 +150,7 @@ class Canvas(Surface):
     def onKeyDown(self, event):
         if event.key in self.modKey:
             self.event.keyPress[self.modKey[event.key]] = True
+        key._key_down(event)
         if event.js_type in self.event.events:
             if not self._isPaused(event.key):
                 self.event._updateQueue(self.evt[event.js_type](event))
@@ -156,6 +159,7 @@ class Canvas(Surface):
     def onKeyUp(self, event):
         if event.key in self.modKey:
             self.event.keyPress[self.modKey[event.key]] = False
+        key._key_up(event)
         if event.key in self.keyHeld:
             self.keyHeld[event.key]['pressed'] = False
         if event.js_type in self.event.events:
@@ -165,6 +169,7 @@ class Canvas(Surface):
         keycode = event.which or event.keyCode or 0
         if keycode in self.modKeyCode:
             self.event.keyPress[keycode] = True
+        key._key_down(event, True)
         if event.js_type in self.event.events:
             if not self._isPaused(event.keyCode):
                 self.event.keyCode = keycode
@@ -178,6 +183,7 @@ class Canvas(Surface):
         keycode = event.which or event.keyCode or 0
         if keycode in self.modKeyCode:
             self.event.keyPress[keycode] = False
+        key._key_up(event, True)
         if keycode in self.keyHeld:
             self.keyHeld[keycode]['pressed'] = False
         if event.js_type in self.event.events:

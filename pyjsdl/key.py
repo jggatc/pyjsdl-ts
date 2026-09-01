@@ -10,6 +10,57 @@ from pyjsdl import env
 from pyjsdl import constants as Const
 
 
+_key_state = {}
+
+
+class ScancodeWrapper:
+    """
+    Immutable pressed-key state tuple, indexed by key constant.
+
+    Returned by key.get_pressed().
+    """
+
+    def __init__(self, keydict):
+        data = [False for _ in range(512)]
+        for sym in keydict.keys():
+            if keydict[sym]:
+                i = int(sym)
+                if 0 <= i < 512:
+                    data[i] = True
+        self._data = data
+        for i in range(512):
+            self[i] = data[i]
+
+    def __getitem__(self, i):
+        if 0 <= i < 512:
+            return self._data[i]
+        return False
+
+    def __len__(self):
+        return 512
+
+    def count(self, value):
+        n = 0
+        for v in self._data:
+            if v == value:
+                n += 1
+        return n
+
+    def index(self, value):
+        for i in range(512):
+            if self._data[i] == value:
+                return i
+        raise ValueError('value not in ScancodeWrapper')
+
+    def __str__(self):
+        return 'ScancodeWrapper(' + ', '.join(
+            ['True' if v else 'False' for v in self._data]) + ')'
+
+    def __repr__(self):
+        return 'ScancodeWrapper(' + ', '.join(
+            ['True' if v else 'False' for v in self._data]) + ')'
+
+
 class Key:
     """
     Key object.
@@ -78,9 +129,17 @@ class Key:
         """
         return env.event.keyRepeat
 
+    def get_pressed(self):
+        """
+        Return pressed-key state.
+
+        Index the returned object by a key constant (keys[pg.K_a]), which
+        reads True while the key is held, False otherwise. Constant >= 512 read False.
+        """
+        return ScancodeWrapper(_key_state)
+
     def _nonimplemented_methods(self):
         self.get_focused = lambda *arg: None
-        self.get_pressed = lambda *arg: None
         self.set_mods = lambda *arg: None
 
 
@@ -169,4 +228,35 @@ _specialKeyCode = {38:Const.K_UP, 40:Const.K_DOWN,
                    118:Const.K_F7, 119:Const.K_F8, 120:Const.K_F9,
                    121:Const.K_F10, 122:Const.K_F11, 123:Const.K_F12,
                    18:Const.K_ALT, 17:Const.K_CTRL, 16:Const.K_SHIFT}
+
+
+def _resolve_modern(event):
+    if event.key in _specialKey:
+        return _specialKey[event.key]
+    if event.code in _code:
+        return _code[event.code]
+    return None
+
+
+def _resolve_legacy(event):
+    keycode = event.which or event.keyCode or 0
+    if keycode in _specialKeyCode:
+        return _specialKeyCode[keycode]
+    return None
+
+
+def _key_down(event, legacy=False):
+    sym = _resolve_legacy(event) if legacy else _resolve_modern(event)
+    if sym is not None:
+        _key_state[sym] = True
+
+
+def _key_up(event, legacy=False):
+    sym = _resolve_legacy(event) if legacy else _resolve_modern(event)
+    if sym is not None:
+        _key_state.pop(sym, None)
+
+
+def _key_clear():
+    _key_state.clear()
 
