@@ -201,7 +201,8 @@ Example of font file declaration:
         """
         Render text onto surface.
 
-        Arguments are text to render, and optional antialias, RGB color of text, RGB color of background, and surface for text rendering.
+        Arguments are text to render, and optional antialias, RGB color of text,
+        RGB color of background, and surface for text rendering.
         """
         if not surface:
             w,h = self.size(text)

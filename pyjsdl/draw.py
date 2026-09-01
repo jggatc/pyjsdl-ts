@@ -383,7 +383,3 @@ def bounding_rect_return(setting):
     global _return_rect
     _return_rect = setting
 
-
-#depreciated
-set_return = bounding_rect_return
-
