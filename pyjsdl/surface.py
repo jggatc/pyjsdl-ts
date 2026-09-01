@@ -16,6 +16,46 @@ from pyjsdl import constants as Const
 
 _return_rect = True
 
+_BLEND_ADD = 'add'
+_BLEND_SUB = 'difference'
+_BLEND_MULT = 'multiply'
+_BLEND_MIN = 'darken'
+_BLEND_MAX = 'lighten'
+_BLEND_NONE = 'normal'
+_BLEND_MAP = {
+    Const.BLEND_ADD: _BLEND_ADD, Const.BLEND_RGB_ADD: _BLEND_ADD,
+    Const.BLEND_RGBA_ADD: _BLEND_ADD,
+    Const.BLEND_SUB: _BLEND_SUB, Const.BLEND_RGB_SUB: _BLEND_SUB,
+    Const.BLEND_RGBA_SUB: _BLEND_SUB,
+    Const.BLEND_MULT: _BLEND_MULT, Const.BLEND_RGB_MULT: _BLEND_MULT,
+    Const.BLEND_RGBA_MULT: _BLEND_MULT,
+    Const.BLEND_MIN: _BLEND_MIN, Const.BLEND_RGB_MIN: _BLEND_MIN,
+    Const.BLEND_RGBA_MIN: _BLEND_MIN,
+    Const.BLEND_MAX: _BLEND_MAX, Const.BLEND_RGB_MAX: _BLEND_MAX,
+    Const.BLEND_RGBA_MAX: _BLEND_MAX,
+    Const.BLEND_PREMULTIPLIED: _BLEND_NONE, Const.BLEND_ALPHA_SDL2: _BLEND_NONE,
+}
+
+_CTX_FROM_GL = {_BLEND_ADD: 'lighter', _BLEND_NONE: 'source-over'}
+
+
+def _gl_blend(flags):
+    """
+    Return the canonical blend-mode name for a pygame special_flags value.
+    """
+    if not flags:
+        return _BLEND_NONE
+    mode = _BLEND_MAP.get(flags)
+    return mode if mode is not None else _BLEND_NONE
+
+
+def _ctx_blend(flags):
+    """
+    Return the canvas-2D composite-operation string for special_flags.
+    """
+    gl = _gl_blend(flags)
+    return _CTX_FROM_GL.get(gl, gl)
+
 
 class Surface(HTML5Canvas):
     """
@@ -150,11 +190,14 @@ class Surface(HTML5Canvas):
                           x, y, width, height, 0, 0, width, height)
         return surface
 
-    def blit(self, surface, position, area=None):
+    # __pragma__ ('kwargs')
+
+    def blit(self, surface, position, area=None, special_flags=0):
         """
         Draw given surface on this surface at position.
 
         Optional area delimitates the region of given surface to draw.
+        special_flags selects a blend mode (BLEND_ADD etc., see constants.py).
         """
         if not hasattr(position, '_x'):
             x = position[0]
@@ -164,9 +207,13 @@ class Surface(HTML5Canvas):
             y = position.y
         ctx = self._ctx
         ctx.globalAlpha = surface._alpha
+        if special_flags:
+            ctx.globalCompositeOperation = _ctx_blend(special_flags)
         if not area:
             ctx.drawImage(surface.canvas, x, y)
             ctx.globalAlpha = 1.0
+            if special_flags:
+                ctx.globalCompositeOperation = 'source-over'
             if _return_rect:
                 rect = rectPool.get(x, y, surface.width, surface.height)
             else:
@@ -184,6 +231,8 @@ class Surface(HTML5Canvas):
                 ah = area.height
             ctx.drawImage(surface.canvas, ax, ay, aw, ah, x, y, aw, ah)
             ctx.globalAlpha = 1.0
+            if special_flags:
+                ctx.globalCompositeOperation = 'source-over'
             if _return_rect:
                 rect = rectPool.get(x, y, aw, ah)
             else:
@@ -196,11 +245,16 @@ class Surface(HTML5Canvas):
         rectPool.append(rect)
         return changed_rect
 
+    # __pragma__ ('nokwargs')
+
     def blits(self, blit_sequence, doreturn=True):
         """
         Draw a sequence of surfaces on this surface.
 
-        Argument blit_sequence of (source, dest) or (source, dest, area).
+        Argument blit_sequence of (source, dest), (source, dest, area), or
+        (source, dest, area, special_flags). area may be None to draw the
+        whole source surface. special_flags selects a blend
+        mode (BLEND_ADD etc., see constants.py).
         Optional doreturn (defaults to True) to return list of rects.
         """
         ctx = self._ctx
@@ -223,6 +277,9 @@ class Surface(HTML5Canvas):
                 y = position.y
             if len(blit) > 2:
                 area = blit[2]
+            else:
+                area = None
+            if area is not None:
                 if not hasattr(area, '_x'):
                     ax = area[0]
                     ay = area[1]
@@ -233,22 +290,31 @@ class Surface(HTML5Canvas):
                     ay = area.y
                     aw = area.width
                     ah = area.height
+            if len(blit) > 3:
+                special_flags = blit[3]
             else:
-                area = None
+                special_flags = 0
             ctx.globalAlpha = surface._alpha
+            if special_flags:
+                ctx.globalCompositeOperation = _ctx_blend(special_flags)
             if not area:
                 ctx.drawImage(surface.canvas, x, y)
+                if special_flags:
+                    ctx.globalCompositeOperation = 'source-over'
                 if doreturn:
                     rect = rectPool.get(x, y, surface.width, surface.height)
                     rects.append(surface_rect.clip(rect))
                     rectPool.append(rect)
             else:
                 ctx.drawImage(surface.canvas, ax, ay, aw, ah, x, y, aw, ah)
+                if special_flags:
+                    ctx.globalCompositeOperation = 'source-over'
                 if doreturn:
                     rect = rectPool.get(x, y, aw, ah)
                     rects.append(surface_rect.clip(rect))
                     rectPool.append(rect)
         ctx.globalAlpha = 1.0
+        ctx.globalCompositeOperation = 'source-over'
         return rects
 
     def _blits(self, surfaces):
@@ -397,12 +463,20 @@ class Surface(HTML5Canvas):
         self.fillRect(pos[0], pos[1], 1, 1)
         return None
 
-    def fill(self, color=None, rect=None):
+    # __pragma__ ('kwargs')
+
+    def fill(self, color=None, rect=None, special_flags=0):
         """
         Fill surface with color.
+
+        Optional special_flags set a blend mode.
         """
+        if special_flags:
+            self._ctx.globalCompositeOperation = _ctx_blend(special_flags)
         if color is None:
             HTML5Canvas.fill(self)
+            if special_flags:
+                self._ctx.globalCompositeOperation = 'source-over'
             return
         # __pragma__ ('opov')
         if self._fill_style != color:
@@ -417,6 +491,8 @@ class Surface(HTML5Canvas):
                 self.fillRect(0, 0, self.width, self.height)
             else:
                 self.fillRect(rect[0], rect[1], rect[2], rect[3])
+            if special_flags:
+                self._ctx.globalCompositeOperation = 'source-over'
             return None
         if rect is None:
             _rect = Rect(0, 0, self.width, self.height)
@@ -440,7 +516,11 @@ class Surface(HTML5Canvas):
                 rectPool.append(surface_rect)
             if _rect.width and _rect.height:
                 self.fillRect(_rect.x, _rect.y, _rect.width, _rect.height)
+        if special_flags:
+            self._ctx.globalCompositeOperation = 'source-over'
         return _rect
+
+    # __pragma__ ('nokwargs')
 
     def get_parent(self):
         """

@@ -1,3 +1,9 @@
+0.28_dev
+-revise display refresh.
+-revise mixer with web audio.
+-add key get_pressed.
+-revise surface blit with blend.
+
 0.28    2026-05-09
 -refactor mouse positioning.
 -add mouse get_focused method.

@@ -198,3 +198,36 @@ SWSURFACE = 0
 SYSWMEVENT = 13
 USEREVENT = 24
 
+# Blend modes for Surface.blit / Surface.blits / Surface.fill special_flags.
+# Integer values match pygame exactly, so pygame code using
+# pygame.BLEND_ADD etc. is source-compatible with pyjsdl.BLEND_ADD. The
+# RGB_* names are pygame aliases of the bare names; the RGBA_*
+# names are likewise aliases -- on this HTML5 canvas-2D backend each maps to the
+# same op as its RGB counterpart, since a canvas globalCompositeOperation is
+# a single mode applied to color and alpha together (alpha cannot be blended
+# separately).
+#
+# Each flag maps to a canvas globalCompositeOperation string (see
+# surface._ctx_blend): ADD -> 'lighter', MULT -> 'multiply', MIN -> 'darken',
+# MAX -> 'lighten'. BLEND_SUB (pygame: dst - src) has no exact canvas
+# equivalent (canvas has no 'subtract' composite op), so it maps to 'difference'
+# (|dst - src|) -- visually close but not identical. BLEND_PREMULTIPLIED and
+# BLEND_ALPHA_SDL2 map to the default 'source-over' (no-op here).
+BLEND_ADD = 0x1
+BLEND_SUB = 0x2
+BLEND_MULT = 0x3
+BLEND_MIN = 0x4
+BLEND_MAX = 0x5
+BLEND_RGBA_ADD = 0x6
+BLEND_RGBA_SUB = 0x7
+BLEND_RGBA_MULT = 0x8
+BLEND_RGBA_MIN = 0x9
+BLEND_RGBA_MAX = 0x10
+BLEND_RGB_ADD = 0x1
+BLEND_RGB_SUB = 0x2
+BLEND_RGB_MULT = 0x3
+BLEND_RGB_MIN = 0x4
+BLEND_RGB_MAX = 0x5
+BLEND_PREMULTIPLIED = 0x11
+BLEND_ALPHA_SDL2 = 0x12
+
