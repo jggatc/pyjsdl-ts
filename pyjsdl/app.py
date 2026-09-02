@@ -1,7 +1,5 @@
 #!/usr/bin/env python
 
-#Copyright (c) 2021 - MIT License
-
 """
 Pyjsdl App
 

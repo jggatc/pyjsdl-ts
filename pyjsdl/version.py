@@ -1,6 +1,3 @@
-#Copyright (c) 2021 - MIT License
-
-
 ver = None
 "Module version"
 

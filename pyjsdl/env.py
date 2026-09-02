@@ -1,5 +1,3 @@
-#Copyright (c) 2021 - MIT License
-
 canvas = None
 
 frame = None

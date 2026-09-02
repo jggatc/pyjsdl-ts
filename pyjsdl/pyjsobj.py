@@ -1,10 +1,9 @@
-#Copyright (c) 2021 - MIT License
-
 """
 **Pyjsobj module**
 
 The module provides JavaScript functionality.
 """
+
 
 # __pragma__ ('skip')
 __pragma__ = lambda *arg:None

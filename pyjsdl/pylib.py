@@ -1,5 +1,3 @@
-#Copyright (c) 2021 - MIT License
-
 """
 **Pylib module**
 
@@ -7,14 +5,12 @@ The module provides Python functionality.
 """
 
 
-"""
-Code derived from Python 3 Standard Library
-
-Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011,
-2012, 2013, 2014, 2015, 2016 Python Software Foundation.  All rights reserved.
-
-https://opensource.org/licenses/Python-2.0
-"""
+#Code derived from Python 3 Standard Library
+#
+#Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011,
+#2012, 2013, 2014, 2015, 2016 Python Software Foundation.  All rights reserved.
+#
+#https://opensource.org/licenses/Python-2.0
 
 
 #os.path.join - py3.5.2
