@@ -11,29 +11,18 @@ from pyjsdl import env
 from pyjsdl import constants as Const
 
 
-# Module-level references to the Web Audio context and master gain.
-# These are set once by Mixer.__init__ and read by Channel/Sound.
-_ctx = None            # AudioContext
-_master = None         # master GainNode -> ctx.destination
+_ctx = None
+_master = None
 
 
-# JS typeof shim — bound once at module scope. Transcrypt doesn't expose
-# a direct Python wrapper for JavaScript's `typeof`, so we keep this
-# function value around and call it from places that need to distinguish
-# 'undefined' / 'object' / 'function' etc. on a live JavaScript value.
-_typeof = __pragma__('js', '{}', '''
+_typeof = __pragma__('js', '{}', """
 function (obj) {
     return typeof obj;
 };
-''')
+""")
 
 
-# Bytes-like normalization shim — given a Uint8Array / ArrayBuffer /
-# Node Buffer / generic object with byteLength+slice, return a plain
-# ArrayBuffer copy. Returns null when the input isn't bytes-like. Used
-# by Sound._decode_or_store so we can hand the AudioContext a single,
-# consistent input type for decodeAudioData.
-_to_array_buffer = __pragma__('js', '{}', '''
+_to_array_buffer = __pragma__('js', '{}', """
 function (raw) {
     if (raw === null || raw === undefined) {
         return null;
@@ -53,15 +42,10 @@ function (raw) {
     }
     return null;
 }
-''')
+""")
 
 
-# decodeAudioData returns either an AudioBuffer (sync, in some test
-# fakes) or a Promise<AudioBuffer>. Bind a small wrapper that runs
-# the synchronous path through immediately and dispatches the promise
-# path via a Python callback. The channel/sound is passed in so the
-# callback can attach the decoded buffer to the right object.
-_decode_audio = __pragma__('js', '{}', '''
+_decode_audio = __pragma__('js', '{}', """
 function (ctx, ab, onResolved, onRejected) {
     var maybe = ctx.decodeAudioData(ab);
     if (maybe && typeof maybe.then === 'function') {
@@ -70,7 +54,7 @@ function (ctx, ab, onResolved, onRejected) {
         onResolved(maybe);
     }
 }
-''')
+""")
 
 
 class Mixer:
@@ -83,12 +67,7 @@ class Mixer:
         Initialize mixer object.
         """
         global _ctx, _master
-        # Construct (or reuse) a single AudioContext per page. Browsers start
-        # the context in 'suspended' state until a user gesture calls
-        # resume(); _do_play() handles the resume() call. In non-browser
-        # environments (e.g. Node), leave _ctx as None so the rest of the
-        # API still constructs and is testable.
-        __pragma__('js', '{}', '''
+        __pragma__('js', '{}', """
             if (typeof window !== 'undefined') {
                 if (!window._mixerAudioCtx) {
                     var Ctx = window.AudioContext || window.webkitAudioContext;
@@ -96,12 +75,11 @@ class Mixer:
                 }
                 _ctx = window._mixerAudioCtx;
             }
-        ''')
+        """)
         if _ctx is not None:
             _master = _ctx.createGain()
             _master.gain.value = 1.0
             _master.connect(_ctx.destination)
-
         Sound._mixer = self
         Channel._mixer = self
         Channel._ctx = _ctx
@@ -297,17 +275,12 @@ class Mixer:
         return False
 
     def _process(self, id):
-        # Web Audio does fades on the audio thread, so this is a no-op now.
-        # Kept for API compatibility.
         return None
 
     def run(self):
         """
         Mixer processing.
         """
-        # Driven by Time.set_interval(self, 10). Polls nothing meaningful
-        # in the Web Audio version; kept as a no-op so the timed interval
-        # can be safely armed/disarmed.
         if self._active:
             for id in list(self._channel_process):
                 if self._channels[id]._process():
@@ -327,16 +300,10 @@ class Mixer:
             self._time.clear_interval(self._timerid)
 
     def _activate_channel(self, id):
-        # Idempotent: if the channel is already active, just ensure the
-        # bookkeeping is consistent. (Sound.play() may have already
-        # allocated a channel before the buffer finished decoding.)
         if id in self._channel_active:
             return None
         ch = self._channels.get(id)
         if ch is not None and not self._is_user_controllable(ch):
-            # ChannelStream tracks its own active state via ch._active;
-            # it never enters _channel_active so iteration loops in
-            # Mixer.stop/etc. don't touch it.
             return None
         if id > self._channel_reserved_num-1:
             if id in self._channel_available:
@@ -361,15 +328,7 @@ class Mixer:
 
     def _is_user_controllable(self, channel):
         """
-        True if `channel` participates in bulk mixer operations
-        (Mixer.stop/pause/unpause/fadeout/get_busy, Sound.stop/fadeout/
-        get_num_channels). False for ChannelStream — Music has its own
-        playback lifecycle that the music-facing API (Music.stop/pause/
-        unpause) owns.
-
-        ChannelStream instances skip _channel_active entirely (see
-        _activate_channel below), so iteration loops in Mixer.stop/etc.
-        don't need to filter by id at all.
+        True if channel participates in bulk mixer operations methods, False for ChannelStream, Music has its own playback methods.
         """
         return not isinstance(channel, ChannelStream)
 
@@ -423,36 +382,23 @@ class Sound:
             self._url = sound_file.replace("\\", "/")
             self._fetch_and_decode()
         else:
-            # Accept (1) a pre-existing AudioBuffer, or (2) a bytes-like
-            # object (Uint8Array / ArrayBuffer / Node Buffer / any object
-            # with byteLength + slice) — mirror pygame's Sound(buffer)
-            # constructor. The bytes are normalized to an ArrayBuffer via
-            # _to_array_buffer, then decoded via the AudioContext.
             self._decode_or_store(sound_file)
             self._ready = True
 
     def _decode_or_store(self, sound_file):
-
-        # Fast path: already an AudioBuffer (duck-typed). Store as-is.
         if (hasattr(sound_file, 'numberOfChannels') and
                 hasattr(sound_file, 'duration') and
                 hasattr(sound_file, 'getChannelData')):
             self._buffer = sound_file
             return None
-        # No browser AudioContext (Node test or pre-init browser) — keep
-        # the raw input as the buffer so callers can still inspect it.
         c = Sound._ctx
         if c is None:
             self._buffer = sound_file
             return None
-        # Normalize the bytes-like input to an ArrayBuffer via the
-        # module-level shim. Returns null when the input isn't bytes-like.
         ab = _to_array_buffer(sound_file)
         if ab is None:
             self._buffer = sound_file
             return None
-        # Decode via the AudioContext. The shim handles both sync and
-        # promise-returning decodeAudioData implementations.
         snd = self
         def _on_resolved(decoded):
             snd._buffer = decoded
@@ -467,11 +413,10 @@ class Sound:
         return None
 
     def _fetch_and_decode(self):
-
         url = self._url
         c = Sound._ctx
         snd = self
-        __pragma__('js', '{}', '''
+        __pragma__('js', '{}', """
             if (c && typeof fetch === 'function') {
                 fetch(url).then(function (r) {
                     return r.arrayBuffer();
@@ -491,10 +436,15 @@ class Sound:
             } else if (typeof console !== 'undefined') {
                 console.warn('AudioContext unavailable; Sound will not play.');
             }
-        ''')
+        """)
 
     def when_ready(self, cb):
+        """
+        Register a callback to run when the sound is ready to play.
 
+        Argument cb is the callback function. If the sound is already
+        ready, the callback is called immediately.
+        """
         if self._ready:
             cb()
         else:
@@ -511,23 +461,13 @@ class Sound:
         l = loops
         m = maxtime
         f = fade_ms
-        # Reserve the channel synchronously so the caller gets a stable
-        # reference. The buffer may not be decoded yet, so we leave the
-        # channel sitting in _channel_active; _do_play_inner reuses it
-        # (and calls _activate_channel which is now idempotent).
         ch = self._mixer._retrieve_channel()
         if ch is None:
-            # No free channel. Queue; if/when one frees up this won't
-            # auto-start (matches pygame: play() returns None when full).
             def _noop_when_ready():
                 pass
             self.when_ready(_noop_when_ready)
             return None
         self._channel = ch
-        # when_ready() fires the callback immediately if the buffer is
-        # already decoded, so a single queue is sufficient — no separate
-        # "ready" branch needed (and avoid creating two competing
-        # AudioBufferSourceNodes on the same channel).
         def _do_play():
             if sound._channel is None:
                 return None
@@ -609,14 +549,6 @@ class Sound:
             return self._buffer.duration
         return 0
 
-    # pygame: Sound.get_raw() -> bytes. Returns a copy of the Sound's
-    # sample buffer. In Web Audio the buffer is an AudioBuffer, not raw
-    # bytes, so we return a copy of channel 0's PCM samples as a
-    # Uint8Array — the browser-native bytes-equivalent callers can iterate
-    # or wrap as DataView / ArrayBuffer. The copy is independent of the
-    # live AudioBuffer (mutating the source PCM afterwards does not
-    # change the returned bytes), matching pygame's "Return a copy of
-    # the Sound object buffer" semantics.
     def get_raw(self):
         """
         Get sound data.
@@ -625,13 +557,6 @@ class Sound:
             return None
         try:
             buf = self._buffer
-            # AudioBuffer.getChannelData(0) returns a Float32Array. We
-            # just need the underlying bytes — slicing the typed array's
-            # .buffer gives us a plain ArrayBuffer, which we then wrap
-            # via Transcrypt's __new__(Uint8Array, ...) (compiles to
-            # `new Uint8Array(<slice>)`). The copy is independent of
-            # the live Float32Array, satisfying pygame's "Return a copy"
-            # contract.
             ch = buf.getChannelData(0) if hasattr(buf, 'getChannelData') else None
             if ch is None:
                 return None
@@ -641,10 +566,6 @@ class Sound:
             src_bytes = ch_buf.slice(ch_off, ch_off + ch_len)
             return __new__(Uint8Array(src_bytes))
         except Exception:
-            # Console access is the only JS-only path remaining. Guard
-            # so Node (no console) doesn't blow up and so the diagnostic
-            # doesn't shadow the original exception. _typeof is the
-            # module-level shim defined at the top of this file.
             try:
                 if _typeof(console) != 'undefined':
                     console.error('Sound.get_raw failed')
@@ -652,12 +573,7 @@ class Sound:
                 pass
             return None
 
-    # Legacy compatibility: get the underlying "Audio" object. With Web
-    # Audio, the closest equivalent is the decoded AudioBuffer. Prefer
-    # get_raw() for sample bytes — this stays for callers that want the
-    # raw AudioBuffer instance.
     def _get_sound_object(self):
-
         return self._buffer
 
 
@@ -679,7 +595,6 @@ class Channel:
         self._id = id
         self._sound = None
         self._source = None
-        # Per-voice Web Audio graph: source -> gain -> panner -> master.
         self._gain = None
         self._panner = None
         if ctx is not None:
@@ -706,34 +621,13 @@ class Channel:
         self._fade_timer = 0
         self._started_at = 0
         self._pause_offset = 0
-        # Source-location state for set_source_location(angle, distance).
-        # angle is in degrees (0 = front, 90 = right, -90/270 = left,
-        # 180/±180 = behind). distance is 0..255 — 0 = no attenuation,
-        # 255 = max attenuation. Stored as the raw input so subsequent
-        # get_source_location-style queries can echo the same scale.
         self._source_angle = 0.0
         self._source_distance = 0.0
-        # Lazily-created PannerNode. The current channel graph uses a
-        # StereoPannerNode (`_panner`) because set() only models L/R
-        # balance. set_source_location needs full 3D positioning, so we
-        # graft a PannerNode between `_gain` and `_panner` on first use
-        # and remember the wiring so subsequent calls reuse it.
         self._spatial = None
-        # Streaming-mode state lives on ChannelStream (Music's channel
-        # subclass), not here.
-        # Read `_mixer` from the class attribute (`Channel._mixer`) rather
-        # than `self._mixer`. Transcrypt's __class__ factory copies base
-        # class attributes onto subclasses at class-definition time, so a
-        # ChannelStream instance has its own `_mixer` descriptor frozen at
-        # `None` and can't see the live `Channel._mixer = self` assignment
-        # Mixer.__init__ makes later. Reading the class attribute directly
-        # bypasses that shadowing. `_mixer` is set on the class only — no
-        # per-instance mutation — so this is safe.
         Channel._mixer._register_channel(self)
         self._ended_handler = lambda event: self._onended(event)
 
     def _set_sound(self, sound):
-
         self._sound = sound
 
     def play(self, sound, loops=0, maxtime=0, fade_ms=0):
@@ -754,18 +648,12 @@ class Channel:
         return None
 
     def _play(self, sound, loops, maxtime, fade_ms):
-
         self._set_sound(sound)
         self._do_play(sound, loops, maxtime, fade_ms)
         return None
 
     def _do_play(self, sound, loops, maxtime, fade_ms):
-
-        # ChannelStream overrides this entirely; base Channel only handles
-        # buffered-audio playback where the buffer must be decoded before
-        # the source node can start.
         if not self._sound or not self._sound._ready:
-            # Buffer not yet decoded; queue for when it is ready.
             self._sound = sound
             sound.when_ready(lambda: self._do_play_inner(loops, maxtime, fade_ms))
             return None
@@ -773,23 +661,17 @@ class Channel:
         return None
 
     def _do_play_inner(self, loops, maxtime, fade_ms):
-
-        # Ensure the AudioContext is running (autoplay policy).
         c = Channel._ctx
         if c is not None and c.state == 'suspended':
             try:
                 c.resume()
             except Exception:
                 pass
-
         self._mixer._activate_channel(self._id)
         self._loops = loops
         self._maxtime = maxtime / 1000.0 if maxtime else 0
         self._fadein = fade_ms / 1000.0 if fade_ms else 0
         self._fadeout = 0
-
-        # Base Channel only handles buffered audio. ChannelStream overrides
-        # _do_play_inner to route through HTMLMediaElement + MediaElementAudioSourceNode.
         ctx = Channel._ctx
         src = ctx.createBufferSource()
         src.buffer = self._sound._buffer
@@ -797,7 +679,6 @@ class Channel:
         src.loop = (loops == -1)
         src.onended = self._ended_handler
         self._source = src
-
         target = self._volume * self._sound._volume
         now = ctx.currentTime
         self._gain.gain.cancelScheduledValues(now)
@@ -806,22 +687,16 @@ class Channel:
             self._gain.gain.linearRampToValueAtTime(target, now + self._fadein)
         else:
             self._gain.gain.setValueAtTime(target, now)
-
         src.start(0)
         self._started_at = now
         self._pause_offset = 0
         self._active = True
-
         if maxtime:
             self._max_timer = self._mixer._time.set_timeout(self, maxtime)
 
     def _replay(self, offset=0):
-
         if not self._sound or not self._sound._ready:
             return None
-        # ChannelStream overrides _replay to reset el.currentTime on the
-        # persistent HTMLMediaElement instead of tearing down a
-        # AudioBufferSourceNode.
         ctx = Channel._ctx
         if self._source is not None:
             try:
@@ -833,19 +708,16 @@ class Channel:
             except Exception:
                 pass
             self._source = None
-
         src = ctx.createBufferSource()
         src.buffer = self._sound._buffer
         src.connect(self._gain)
         src.loop = (self._loops == -1)
         src.onended = self._ended_handler
         self._source = src
-
         target = self._volume * self._sound._volume
         now = ctx.currentTime
         self._gain.gain.cancelScheduledValues(now)
         self._gain.gain.setValueAtTime(target, now)
-
         if offset > 0:
             src.start(0, offset)
         else:
@@ -854,12 +726,7 @@ class Channel:
         self._active = True
         return None
 
-    # Streaming-mode helpers (_streaming_play/_streaming_stop/_streaming_replay/
-    # _attach_stream/_detach_stream) live on ChannelStream, the Music-only
-    # subclass defined later in this file.
-
     def _process(self):
-        # Web Audio handles fades on the audio thread; nothing to poll.
         if not self._active:
             return True
         return True
@@ -868,8 +735,6 @@ class Channel:
         """
         Channel processing.
         """
-        # Called by the timer stub for either the maxtime timeout or the
-        # fadeout timeout. Whichever fired, the action is the same: stop.
         if self._fade_timer:
             self._fade_timer = 0
         if self._max_timer:
@@ -880,19 +745,15 @@ class Channel:
         return None
 
     def _onended(self, event=None):
-
         if not self._active:
             return None
         if self._loops == -1:
-            # Source.loop was true; defensive replay only if user didn't
-            # call stop manually.
             self._replay()
             return None
         if self._loops > 0:
             self._loops -= 1
             self._replay()
             return None
-        # No more loops
         if self._queue:
             snd = self._queue
             self._queue = None
@@ -907,9 +768,6 @@ class Channel:
         """
         if self._sound:
             self._active = False
-            # ChannelStream overrides stop() to route through its own
-            # _streaming_stop, so this base implementation only handles
-            # the buffered case.
             try:
                 if self._source is not None:
                     self._source.onended = None
@@ -936,7 +794,6 @@ class Channel:
             self._maxtime = 0
             self._fadein = 0
             self._fadeout = 0
-        # Always reset to defaults, mirroring original behavior.
         self._volume = 1.0
         self._pan = 0.0
         if self._gain is not None:
@@ -952,11 +809,6 @@ class Channel:
             except Exception:
                 pass
         self._mixer._restore_channel(self._id)
-        # Guard `env.event` so partial-import users (those who import
-        # `pyjsdl.mixer` without running `pyjsdl.init()`) can still load
-        # and play sounds without dragging in the full event system. The
-        # event queue is empty in that mode, so dropping the post has no
-        # observable effect.
         if self._endevent is not None and env.event is not None:
             env.event.post(self._endevent)
         return None
@@ -967,12 +819,6 @@ class Channel:
         """
         if self._sound:
             if not self._pause:
-                # ChannelStream overrides pause() to call audioEl.pause()
-                # natively. Base Channel only handles the buffered case
-                # with manual offset tracking.
-                # Track how far we are into the buffer so unpause can
-                # resume from the right position. For looping sources,
-                # fold elapsed time into one buffer length.
                 ctx = Channel._ctx
                 if self._source is not None:
                     elapsed = 0
@@ -990,8 +836,6 @@ class Channel:
                         self._pause_offset = elapsed + self._pause_offset
                     except Exception:
                         self._pause_offset = elapsed
-                # Detach the onended handler BEFORE stopping so a
-                # _onended invocation cannot trigger a replay.
                 try:
                     if self._source is not None:
                         self._source.onended = None
@@ -1015,10 +859,6 @@ class Channel:
         if self._sound:
             if self._pause:
                 self._pause = False
-                # ChannelStream overrides unpause() to call audioEl.play()
-                # natively. _replay() below handles the buffered case:
-                # it sets _active = True and starts a fresh source from
-                # _pause_offset.
                 self._replay(self._pause_offset)
         return None
 
@@ -1036,9 +876,6 @@ class Channel:
             except Exception:
                 pass
             self._fadeout = time / 1000.0
-            # Schedule a stop after the fade completes. The timer's
-            # callback (Channel.run) explicitly sets _loops = 0 first so
-            # _onended doesn't try to replay.
             self._fade_timer = self._mixer._time.set_timeout(self, time)
         return None
 
@@ -1096,21 +933,11 @@ class Channel:
         """
         Set channel sound position.
         """
-        # pygame-ce: Channel.set_source_location(angle, distance) -> None
-        #   angle:    degrees (front=0, right=90, back=180, left=270/-90)
-        #   distance: 0..255 (0 = no attenuation, 255 = silent)
-        #
-        # We model this with Web Audio's PannerNode (HRTF panning model),
-        # grafted between `_gain` and `_panner` on first call. The gain
-        # node keeps the existing volume math intact; the panner handles
-        # L/R balance from set(). All connections are made once and
-        # reused on subsequent calls.
         try:
             angle_f = float(angle)
             dist_f = float(distance)
         except Exception:
             return None
-        # Clamp inputs to the documented pygame-ce contract.
         if dist_f < 0.0:
             dist_f = 0.0
         elif dist_f > 255.0:
@@ -1122,31 +949,18 @@ class Channel:
             return None
         panner = self._spatial
         if panner is None:
-            # Wire gain -> PannerNode -> StereoPanner once. Break the
-            # existing gain -> panner connection that Channel.__init__
-            # created so we can swap in the spatial node. Both
-            # connections are deterministic — `disconnect()` with no
-            # args removes everything the node emitted.
             try:
                 self._gain.disconnect()
             except Exception:
-                # disconnect() throws if there are no outgoing edges
-                # (e.g. already torn down on a prior call); ignore.
                 pass
             try:
                 new_panner = ctx.createPanner()
             except Exception:
-                # Old Web Audio implementations may not expose
-                # createPanner; fall back to a GainNode passthrough so
-                # the rest of the channel still works.
                 new_panner = None
             if new_panner is not None:
                 try:
                     new_panner.panningModel = 'equalpower'
                     new_panner.distanceModel = 'inverse'
-                    # inverse distance model: refDistance = 1, max=255 so
-                    # distance=255 attenuates to ~0; rolloff=1 (pygame's
-                    # 8-bit scale roughly tracks a 1/r curve over [1..255]).
                     new_panner.refDistance = 1
                     new_panner.maxDistance = 255
                     new_panner.rolloffFactor = 1
@@ -1156,9 +970,6 @@ class Channel:
             try:
                 self._gain.connect(new_panner if new_panner is not None else self._panner)
             except Exception:
-                # If the primary connect failed, fall back to wiring
-                # gain -> stereo panner directly. Either way the
-                # channel still has a path to the destination.
                 try:
                     self._gain.connect(self._panner)
                 except Exception:
@@ -1168,27 +979,19 @@ class Channel:
             self._spatial = panner
         if panner is None:
             return None
-        # Convert pygame's polar (angle°, distance) to Web Audio's
-        # right-handed Cartesian (x right, y up, z out of screen).
-        # pygame: 0° front, clockwise looking down (so 90° = right,
-        # 180° = behind, ±90° = right/left). We map:
-        #   x = sin(rad) * distance
-        #   z = -cos(rad) * distance   (z positive = away from listener)
-        # y stays 0 (the listener is in the horizontal plane).
         try:
             sin_r = 0.0
             cos_r = 1.0
-            __pragma__('js', '{}', '''
+            __pragma__('js', '{}', """
                 var rad = angle_f * Math.PI / 180;
                 sin_r = Math.sin(rad);
                 cos_r = Math.cos(rad);
-            ''')
+            """)
             x = sin_r * dist_f
             z = -cos_r * dist_f
             now = ctx.currentTime if hasattr(ctx, 'currentTime') else 0
             pos = panner.positionX if hasattr(panner, 'positionX') else None
             if pos is not None:
-                # AudioParam-style position (modern browsers).
                 try:
                     panner.positionX.setValueAtTime(x, now)
                     panner.positionY.setValueAtTime(0, now)
@@ -1196,7 +999,6 @@ class Channel:
                 except Exception:
                     pass
             else:
-                # Legacy single-vector interface.
                 try:
                     panner.setPosition(x, 0, z)
                 except Exception:
@@ -1209,9 +1011,6 @@ class Channel:
         """
         Get channel sound position.
         """
-        # pygame-ce companion to set_source_location — return a
-        # 2-tuple of (angle_degrees, distance). Reads back the raw
-        # values, NOT the post-transform (x,y,z) the panner stores.
         return (self._source_angle, self._source_distance)
 
     def get_busy(self):
@@ -1248,12 +1047,7 @@ class Channel:
         Argument eventType is event type (eg. USEREVENT+num).
         Without an argument resets endevent to NOEVENT type.
 
-        When `pyjsdl.mixer` is imported without the full `pyjsdl.init()` —
-        i.e., `env.event` was never bound to an `Event` instance — there is
-        no queue to post to. UserEvent construction would crash on
-        `env.event._register_event(...)`. Treating the call as a no-op is
-        consistent with the partial-import story: no event queue means no
-        events, full stop.
+        When pyjsdl.mixer is imported without the full pyjsdl.init(), there is no events.
         """
         if env.event is None:
             return None
@@ -1278,54 +1072,19 @@ class ChannelStream(Channel):
     """
     Streaming-music channel.
 
-    ChannelStream wraps a persistent HTMLMediaElement + MediaElementAudioSourceNode
-    instead of creating a fresh AudioBufferSourceNode per play. Music is the
-    only caller. Single-arg set_volume (no stereo pan). Excluded from bulk
-    mixer operations (Mixer.stop/pause/unpause/fadeout/get_busy) — Music has
-    its own stop/pause/unpause/unload lifecycle that the predicate
-    `Mixer._is_user_controllable` enables.
+    ChannelStream wraps a persistent HTMLMediaElement + MediaElementAudioSourceNode.
     """
 
     def __init__(self, id):
-        # Inherit _gain + base initialization. Note: base Channel.__init__
-        # also creates a StereoPannerNode (_panner) which this subclass
-        # never uses; that's a minor waste of two graph nodes per music
-        # stream. Acceptable — splitting the constructor to skip _panner
-        # would force duplicating ~20 lines of base init.
-        #
-        # Explicit Channel.__init__(self, id) instead of super().__init__(id):
-        # Transcrypt's super() support is finicky with multi-level
-        # class hierarchies, and the base Channel class is plain (no
-        # super() chain of its own), so calling the parent directly is
-        # safe and avoids an extra hop through __class__.
         Channel.__init__(self, id)
-        # Re-bind self._mixer to the live class attribute. Transcrypt's
-        # __class__ factory copies Channel._mixer = None onto
-        # ChannelStream at class-definition time, so even after
-        # Mixer.__init__ sets Channel._mixer = self, ChannelStream
-        # instances still see their own (frozen) null descriptor.
-        # Reset it to a per-instance property pointing at the live
-        # Mixer so ChannelStream methods that touch self._mixer
-        # (stop / fadeout / _streaming_play) work without rewriting
-        # every call site.
         self._mixer = Channel._mixer
-        # Streaming-only state. Previously lived on the base Channel class.
         self._streaming = False
         self._stream_element = None
         self._stream_source = None
-        # Channel._mixer._register_channel(self) is already called by
-        # Channel.__init__, so mixer._channels[-1] ends up holding this.
-        # The dict entry is harmless and not consulted during bulk
-        # iteration since ChannelStream never enters _channel_active.
 
     def set_volume(self, volume):
         """
-        Single-arg scalar volume. No pan. Writes only to _gain.
-
-        Mirrors Music's actual usage pattern (always called with one
-        scalar). The base Channel.set_volume(vol_left, vol_right) is
-        unsuitable here because Music never pans and the dual-arg form
-        would compute a phantom pan offset against _panner.
+        Single-arg scalar volume, channel has no pan.
         """
         if volume is None:
             return None
@@ -1347,13 +1106,10 @@ class ChannelStream(Channel):
                 pass
         return None
 
-    # ---- Entry points that Music calls (overridden to drop the
-    # `_use_streaming()` branches from the base class) ----
-
     def play(self, sound, loops=0, maxtime=0, fade_ms=0):
         """
         Same stop-and-restart guard as base Channel.play, minus pan
-        save/restore (ChannelStream has no pan).
+        save/restore.
         """
         if self._sound:
             volume = self._volume
@@ -1364,15 +1120,11 @@ class ChannelStream(Channel):
         return None
 
     def _do_play(self, sound, loops, maxtime, fade_ms):
-        # Buffer-ready check is irrelevant in streaming mode — the
-        # persistent element is ready as soon as its load() resolves.
         self._sound = sound
         self._do_play_inner(loops, maxtime, fade_ms)
         return None
 
     def _do_play_inner(self, loops, maxtime, fade_ms):
-        # No _mixer._activate_channel call — ChannelStream is not
-        # user-controllable, so it never enters _channel_active.
         c = Channel._ctx
         if c is not None and c.state == 'suspended':
             try:
@@ -1387,10 +1139,6 @@ class ChannelStream(Channel):
         return None
 
     def _replay(self, offset=0):
-        # Reset currentTime on the existing element instead of tearing
-        # down + recreating an AudioBufferSourceNode. The element's
-        # native onended handler (attached by _streaming_play for finite
-        # plays) is preserved across replay.
         el = self._stream_element
         if el is None:
             return None
@@ -1404,13 +1152,13 @@ class ChannelStream(Channel):
         try:
             promise = el.play()
             if promise is not None and hasattr(promise, 'catch'):
-                promise.catch(__pragma__('js', '{}', '''
+                promise.catch(__pragma__('js', '{}', """
                     function (e) {
                         if (typeof console !== 'undefined') {
                             console.error('music replay rejected', e);
                         }
                     }
-                '''))
+                """))
         except Exception:
             pass
         return None
@@ -1420,8 +1168,7 @@ class ChannelStream(Channel):
         Stop the streaming channel.
 
         Routes through _streaming_stop instead of tearing down a
-        AudioBufferSourceNode. No _mixer._deactivate_channel call —
-        ChannelStream is never in _channel_active.
+        AudioBufferSourceNode.
         """
         if self._sound:
             self._active = False
@@ -1439,9 +1186,6 @@ class ChannelStream(Channel):
             self._maxtime = 0
             self._fadein = 0
             self._fadeout = 0
-        # Always reset gain to defaults, mirroring base behavior.
-        # _panner is reset too even though ChannelStream doesn't pan;
-        # the write is a harmless setValueAtTime to a node that's at 0.
         self._volume = 1.0
         if self._gain is not None:
             ctx = Channel._ctx
@@ -1456,15 +1200,14 @@ class ChannelStream(Channel):
             except Exception:
                 pass
         self._mixer._restore_channel(self._id)
-        # Same guard as Channel.stop — see note there. ChannelStream inherits
-        # the partial-import behavior unchanged.
         if self._endevent is not None and env.event is not None:
             env.event.post(self._endevent)
         return None
 
     def pause(self):
-        # audioEl retains currentTime natively, so unpause resumes from
-        # the same offset with no arithmetic required.
+        """
+        Pause sound on channel.
+        """
         if self._sound:
             if not self._pause:
                 try:
@@ -1476,6 +1219,9 @@ class ChannelStream(Channel):
         return None
 
     def unpause(self):
+        """
+        Unpause sound on channel.
+        """
         if self._sound:
             if self._pause:
                 self._pause = False
@@ -1487,9 +1233,9 @@ class ChannelStream(Channel):
         return None
 
     def fadeout(self, time):
-        # Identical to base Channel.fadeout — gain ramp + set_timeout.
-        # The Channel.run timer callback fires self.stop() when the
-        # fade completes, which routes through _streaming_stop.
+        """
+        Stop sound after fade out time.
+        """
         if self._sound:
             ctx = Channel._ctx
             now = ctx.currentTime if ctx is not None else 0
@@ -1504,10 +1250,6 @@ class ChannelStream(Channel):
         return None
 
     def _onended(self, event=None):
-        # Mirrors base Channel._onended. The onended handler is attached
-        # by _streaming_play for finite plays; for infinite (loop=true)
-        # plays, ended never fires — the browser handles looping
-        # natively — and this method is never called.
         if not self._active:
             return None
         if self._loops == -1:
@@ -1525,16 +1267,11 @@ class ChannelStream(Channel):
             self.stop()
         return None
 
-    # ---- Streaming helpers (moved from base Channel) ----
-
     def _streaming_play(self, loops, maxtime, fade_ms):
         ctx = Channel._ctx
         el = self._stream_element
         if el is None:
             return None
-        # audioEl.loop=true → the browser loops natively and `ended`
-        # never fires. For finite plays the natural end fires `ended`
-        # and _onended takes over.
         try:
             el.loop = (loops == -1)
         except Exception:
@@ -1572,13 +1309,13 @@ class ChannelStream(Channel):
         try:
             promise = el.play()
             if promise is not None and hasattr(promise, 'catch'):
-                promise.catch(__pragma__('js', '{}', '''
+                promise.catch(__pragma__('js', '{}', """
                     function (e) {
                         if (typeof console !== 'undefined') {
                             console.error('music play rejected', e);
                         }
                     }
-                '''))
+                """))
         except Exception:
             pass
         if maxtime:
@@ -1604,13 +1341,6 @@ class ChannelStream(Channel):
         return None
 
     def _attach_stream(self):
-        """
-        Lazily create the persistent Audio element + MediaElementAudioSourceNode
-        and wire it into this channel's _gain.
-
-        Music calls this once during Music.load() and never again until
-        Music.unload() runs _detach_stream().
-        """
         if self._stream_element is not None:
             return None
         if Channel._ctx is None:
@@ -1619,7 +1349,7 @@ class ChannelStream(Channel):
         ch_ref = self
         el = None
         src_node = None
-        __pragma__('js', '{}', '''
+        __pragma__('js', '{}', """
             try {
                 var AudioCtor = (typeof window !== 'undefined' && window.Audio) ||
                                 (typeof Audio !== 'undefined' ? Audio : null);
@@ -1636,21 +1366,13 @@ class ChannelStream(Channel):
                     console.error('music attach stream failed', e);
                 }
             }
-        ''')
+        """)
         self._stream_element = el
         self._stream_source = src_node
         self._streaming = True
         return None
 
     def _detach_stream(self):
-        """
-        Tear down the persistent element/source.
-
-        removeAttribute('src') + load() releases the decoder and any
-        buffered network data. disconnect() on the source node releases
-        the audio-graph connection so a future _attach_stream can
-        create a fresh one without InvalidStateError.
-        """
         el = self._stream_element
         if el is not None:
             try:
@@ -1686,11 +1408,6 @@ class Music:
         self._queue = None
         self._volume = 1.0
         self._url = None
-        # _pos_offset is the audioEl.currentTime anchor used by
-        # get_pos() to compute playback-since-last-seek in ms.
-        # _pos_relative_mode mirrors pygame's MP3-relative-vs-absolute
-        # distinction: True after the first play() within a track,
-        # False after load() / unload() / rewind().
         self._pos_offset = 0.0
         self._pos_relative_mode = False
 
@@ -1698,39 +1415,24 @@ class Music:
         """
         Load music file.
         """
-        # Release any previously loaded stream so the decoder/network
-        # buffers from the old URL are freed before we attach a new one.
         if self._channel._stream_element is not None or self._sound is not None:
             self.unload()
-
         if isinstance(sound_file, str):
             url = sound_file.replace('\\', '/')
             self._url = url
-            # Sound(url) just records the URL; streaming bypasses its
-            # _buffer (kept for API consistency with Channel.play which
-            # expects a Sound with ._volume).
             self._sound = Sound(url)
             self._attach_stream()
         else:
-            # Non-string fallback: treat as a pre-built Sound object
-            # (kept for API compat — plays via the buffer path).
             self._sound = Sound(sound_file)
             self._url = None
-        # Reset seek state on every fresh load.
         self._pos_offset = 0.0
         self._pos_relative_mode = False
         return None
 
     def _attach_stream(self):
-
-        # ChannelStream owns the Audio element + MediaElementAudioSourceNode
-        # creation; Music just supplies the URL after the wiring is done.
         self._channel._attach_stream()
         el = self._channel._stream_element
         if el is not None and self._url is not None:
-            # Set src + load after wiring (some browsers reset src on the
-            # first connection to the AudioContext). load() kicks off the
-            # network/decode pipeline so the first play() doesn't block.
             try:
                 el.src = self._url
                 el.load()
@@ -1743,16 +1445,12 @@ class Music:
         Unload music file.
         """
         ch = self._channel
-        # ChannelStream._detach_stream does the heavy lifting (release
-        # the persistent element, disconnect the source node, clear
-        # streaming flags). Music retains the surrounding bookkeeping.
         ch._detach_stream()
         ch._active = False
         ch._pause = False
         ch._sound = None
         self._sound = None
         self._url = None
-        # Reset seek state so a future load starts fresh.
         self._pos_offset = 0.0
         self._pos_relative_mode = False
         return None
@@ -1767,15 +1465,10 @@ class Music:
         ch = self._channel
         ch.set_volume(self._volume)
         if self._sound is not None and ch._stream_element is not None:
-            # Route through Channel.play so the existing _do_play path
-            # picks up streaming mode and calls _streaming_play().
             ch.play(self._sound, loops, maxtime, fade_ms)
         if self._queue:
             self._sound = self._queue
             self._queue = None
-        # Once playback has started in this session, future set_pos
-        # calls are MP3-relative (matches pygame semantics). The
-        # _streaming_play path resets audioEl.currentTime to 0.
         self._pos_relative_mode = True
         return None
 
@@ -1785,11 +1478,7 @@ class Music:
         """
         if not self._channel._sound or not self._channel.get_busy():
             return None
-        # Web Audio sources are one-shot; replay from offset 0. In
-        # streaming mode _replay() resets currentTime and replays.
         self._channel._replay(0)
-        # Rewind → next set_pos is absolute (matches pygame
-        # "rewind first for absolute MP3" docs).
         self._pos_offset = 0.0
         self._pos_relative_mode = False
         return None
@@ -1861,10 +1550,6 @@ class Music:
             pos_f = float(pos)
         except Exception:
             return None
-        # pygame: MP3 seek is relative to current position once
-        # playback is active; OGG / first-time / after rewind is
-        # absolute. We track "active playback" via _pos_relative_mode
-        # (set by play(), cleared by load/unload/rewind).
         if ch.get_busy() and self._pos_relative_mode:
             try:
                 new_t = el.currentTime + pos_f
@@ -1879,17 +1564,10 @@ class Music:
                 el.currentTime = pos_f
             except Exception:
                 pass
-        # After every seek, reset the offset anchor so get_pos()
-        # reports playback time since THIS seek (pygame docs:
-        # "does not take into account any starting position offsets").
         try:
             self._pos_offset = el.currentTime
         except Exception:
             self._pos_offset = pos_f
-        # A successful seek counts as an explicit absolute anchor —
-        # even during a play session, the next set_pos now has the
-        # chosen reference point. Keep relative mode True so subsequent
-        # seeks still treat pos as offset relative to currentTime.
         self._pos_relative_mode = True
         return None
 
@@ -1907,7 +1585,6 @@ class Music:
             return 0
         if elapsed_s < 0:
             elapsed_s = 0
-        # pygame returns int milliseconds.
         return int(elapsed_s * 1000)
 
     def queue(self, sound_file):
