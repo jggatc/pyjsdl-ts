@@ -7,6 +7,8 @@ The module provides surface mask functionality.
 from pyjsdl.pyjsarray import BitSet
 from pyjsdl.color import Color
 from pyjsdl.pylib import int
+from pyjsdl.surface import Surface
+from pyjsdl import constants as Const
 
 
 def from_surface(surface, threshold=127):
@@ -198,6 +200,71 @@ class Mask:
                               mask.bit[y2+y].get(x2, x2+w)):
                     return True
         return None
+
+    # __pragma__ ('kwargs')
+
+    def to_surface(self, surface=None, setcolor=(255,255,255,255),
+                   unsetcolor=(0,0,0,255), dest=(0,0)):
+        """
+        Draw mask on surface.
+
+        Optional surface argument to draw on an existing surface, default
+        to create a new surface of mask size. Optional setcolor/unsetcolor
+        arguments to color set/unset bit pixels, a None color to leave
+        associated surface pixels unmodified. Optional dest argument to set
+        (x, y) or Rect position on surface of mask topleft.
+        Return Surface with mask drawn.
+        """
+        if setcolor is None and unsetcolor is None:
+            return surface
+        if surface is None:
+            surface = Surface((self.width, self.height), Const.SRCALPHA)
+        destx = int(dest[0])
+        desty = int(dest[1])
+        x1 = destx if destx > 0 else 0
+        y1 = desty if desty > 0 else 0
+        x2 = self.width + destx
+        y2 = self.height + desty
+        if x2 > surface.width:
+            x2 = surface.width
+        if y2 > surface.height:
+            y2 = surface.height
+        if x1 >= x2 or y1 >= y2:
+            return surface
+        xm = x1 - destx
+        ym = y1 - desty
+        w, h = x2-x1, y2-y1
+        imagedata = surface.getImageData(x1, y1, w, h)
+        data = imagedata.data
+        draw_set = setcolor is not None
+        draw_unset = unsetcolor is not None
+        if draw_set:
+            setc = Color(setcolor)
+            sr, sg, sb, sa = setc.r, setc.g, setc.b, setc.a
+        if draw_unset:
+            unsetc = Color(unsetcolor)
+            ur, ug, ub, ua = unsetc.r, unsetc.g, unsetc.b, unsetc.a
+        width4 = w*4
+        for y in range(0, h):
+            bitset = self.bit[ym+y]
+            i = y*width4
+            for x in range(0, w):
+                ix = i + (x*4)
+                if bitset.get(xm+x):
+                    if draw_set:
+                        data[ix] = sr
+                        data[ix+1] = sg
+                        data[ix+2] = sb
+                        data[ix+3] = sa
+                elif draw_unset:
+                    data[ix] = ur
+                    data[ix+1] = ug
+                    data[ix+2] = ub
+                    data[ix+3] = ua
+        surface.putImageData(imagedata, x1, y1)
+        return surface
+
+    # __pragma__ ('nokwargs')
 
     def toString(self, bit=('1','0')):
         """

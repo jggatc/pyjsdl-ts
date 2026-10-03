@@ -3,6 +3,9 @@
 -revise mixer with web audio.
 -add key get_pressed.
 -revise surface blit with blend.
+-add __libname__ identifer.
+-revise mask from_threshold method.
+-add mask to_surface method.
 
 0.28    2026-05-09
 -refactor mouse positioning.
