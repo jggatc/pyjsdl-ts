@@ -48,7 +48,8 @@ def from_threshold(surface, color, threshold=(0,0,0,255)):
         return None
     imagedata = surface.getImageData(0, 0, surface.width, surface.height)
     data = imagedata.data
-    if threshold == (0,0,0,255):
+    if (threshold[0] == 0 and threshold[1] == 0 and
+            threshold[2] == 0 and threshold[3] == 255):
         color = Color(color)
         width, height = surface.width*4, surface.height
         for y in range(0, height):
