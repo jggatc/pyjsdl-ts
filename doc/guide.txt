@@ -9,6 +9,10 @@ source env/bin/activate
 pip install --upgrade pip setuptools wheel
 pip install transcrypt
 
+Before compiling, the script can be checked with the static linter included in the package that flags the source constructs requiring revision for Transcrypt compilation (check the file transcrypt_lint.py docstring for information), with command:
+
+python3 transcrypt_lint.py script.py [more.py ...]
+
 To compile script.py, use the command 'transcrypt -n script.py' that will compile to the __target__ folder. Place data folder in script folder. Create script.html file in script folder to launch the code, with a script link to the compiled JavaScript app and an element with id '__panel__' to which the canvas will be added, for instance:
 
 <!doctype html>

@@ -1,11 +1,12 @@
-0.28_dev
+0.29    2026-12-30
 -revise display refresh.
 -revise mixer with web audio.
 -add key get_pressed.
 -revise surface blit with blend.
--add __libname__ identifer.
+-add __libname__ identifier.
 -revise mask from_threshold method.
 -add mask to_surface method.
+-add SceneRender in sprite module.
 
 0.28    2026-05-09
 -refactor mouse positioning.

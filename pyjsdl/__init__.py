@@ -8,7 +8,7 @@
 """
 
 __libname__ = 'pyjsdl-ts'
-__version__ = '0.28'
+__version__ = '0.29'
 
 from pyjsdl import env
 from pyjsdl import util
